@@ -44,6 +44,7 @@ flowchart LR
     JSON["*_motion.json (sidecar)"]
     TSV["*_motion.tsv (time series)"]
     CHT["*_channels.tsv (descriptions)"]
+    CHJ["*_channels.json (reference frames)"]
     SCN["*_scans.tsv (synchronization)"]
     TREE["sub-&lt;id&gt;/[ses-&lt;id&gt;/]motion/<br/>dataset_description.json, participants.tsv"]
   end
@@ -53,6 +54,7 @@ flowchart LR
   EXP --> JSON
   EXP --> TSV
   EXP --> CHT
+  EXP --> CHJ
   EXP --> SCN
   EXP --> TREE
 
@@ -63,7 +65,7 @@ flowchart LR
   class RAW,ARR,CHDEF inp
   class CH,MD,VAL,EXP core
   class SCHEMA eng
-  class JSON,TSV,CHT,SCN,TREE outp
+  class JSON,TSV,CHT,CHJ,SCN,TREE outp
 ```
 
 > **Import is your job, export is ours.** `motionbids` deliberately leaves reading vendor formats
@@ -113,7 +115,8 @@ export_bids_motion(motion, out_dir="bids_dataset/")
 bids_dataset/
 ├── sub-01_task-walk_tracksys-optical_motion.json      # Metadata
 ├── sub-01_task-walk_tracksys-optical_motion.tsv       # Time series
-└── sub-01_task-walk_tracksys-optical_channels.tsv     # Channel info
+├── sub-01_task-walk_tracksys-optical_channels.tsv     # Channel info
+└── sub-01_task-walk_tracksys-optical_channels.json    # Reference frames (if described)
 ```
 
 ## Installation
@@ -182,6 +185,62 @@ channel = Channel(
     channel_units="mm"                  # Units (mm, m, rad, deg, etc.)
 )
 ```
+
+### Reference Frames
+
+The `reference_frame` column of `*_channels.tsv` only holds a label per channel. What that label
+*means* — where the axes point, how rotations are applied — belongs in the `*_channels.json`
+sidecar ([BIDS spec](https://bids-specification.readthedocs.io/en/stable/modality-specific-files/motion.html#reference-frame-description-_channelsjson)):
+
+```python
+from motionbids import Channel, MotionData, ReferenceFrame
+
+# Global frame of an optical system: X to the back, Y to the left, Z up
+global_frame = ReferenceFrame(
+    name="global",                 # the label used in the reference_frame column
+    spatial_axes="PLS",            # A/P, L/R, S/I per axis ('_' for unused)
+    rotation_order="ZXY",          # XYZ, XZY, YXZ, YZX, ZXY, ZYX, n/a
+    rotation_rule="left-hand",     # left-hand, right-hand, n/a
+    description="Laboratory frame of the optical system.",
+)
+
+channels = [
+    Channel(
+        channel_name="LASI_x",
+        channel_component="x",
+        channel_type="POS",
+        channel_tracked_point="LASI",
+        channel_units="m",
+        channel_reference_frame="global",   # links this channel to the frame
+    ),
+    # ...
+]
+
+motion = MotionData(..., channels=channels, reference_frames=[global_frame])
+```
+
+`export_bids_motion()` then writes `*_channels.json` next to `*_channels.tsv`:
+
+```json
+{
+  "reference_frame": {
+    "Levels": {
+      "global": {
+        "SpatialAxes": "PLS",
+        "RotationOrder": "ZXY",
+        "RotationRule": "left-hand",
+        "Description": "Laboratory frame of the optical system."
+      }
+    }
+  }
+}
+```
+
+`ReferenceFrame.handedness` derives the handedness from the axis directions alone (`"PLS"` is
+left-handed), which is worth checking against the `rotation_rule` you declared.
+`validate_motion_data()` warns when channels use a label that no frame describes, or vice versa.
+See [`examples/reference_frame_optical.py`](examples/reference_frame_optical.py) for a runnable
+version.
 
 ## Validation
 

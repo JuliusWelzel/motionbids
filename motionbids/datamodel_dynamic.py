@@ -10,6 +10,7 @@ import numpy as np
 from dataclasses_json import dataclass_json
 
 from .channel import Channel
+from .reference_frame import ReferenceFrame
 from .schema_utils import (
     get_motion_metadata_fields,
     get_required_fields,
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
         acq_time: Optional[str] = None
         data: Optional[np.ndarray] = None
         channels: Optional[List[Channel]] = None
+        reference_frames: Optional[List[ReferenceFrame]] = None
         additional_metadata: Optional[Dict[str, Any]] = None
 
         def get_bids_filename(self, suffix: str = "motion", extension: str = "json") -> str: ...
@@ -182,7 +184,17 @@ def _create_motion_data_class():
         field(default=None, metadata={'motion_data': True, 'required': True})
     )
     field_docs['channels'] = "List of Channel objects defining channel metadata (REQUIRED). Must match number of data columns."
-    
+
+    class_fields['reference_frames'] = (
+        Optional[List[ReferenceFrame]],
+        field(default=None, metadata={'motion_data': True, 'optional': True})
+    )
+    field_docs['reference_frames'] = (
+        "List of ReferenceFrame objects describing the levels of the "
+        "'reference_frame' channel column. Exported as *_channels.json."
+    )
+
+
     class_fields['additional_metadata'] = (
         Optional[Dict[str, Any]],
         field(default_factory=dict, metadata={'optional': True})
@@ -202,9 +214,13 @@ def _create_motion_data_class():
     The `channels` list follows the BIDS specification for channels.tsv files.
     Each Channel object contains: name, component, type, tracked_point, units (all required),
     plus optional fields like placement, reference_frame, description, sampling_frequency, status.
-    
+
     The number of Channel objects MUST match the number of columns in the data array.
-    
+
+    The optional `reference_frames` list describes what the labels in the
+    `reference_frame` channel column mean (axis directions, rotation order and
+    rule) and is exported as the *_channels.json sidecar.
+
     Required Fields (must be provided):
 """
     
@@ -288,7 +304,38 @@ def _create_motion_data_class():
                     )
                 
                 # Channel validation happens in Channel.__post_init__
-    
+
+            # Validate reference frame descriptions, if any were given.
+            # Each frame describes one level of the 'reference_frame' column,
+            # so the names must be unique — a duplicate would silently drop a
+            # level from the exported channels.json.
+            if self.reference_frames is not None:
+                if isinstance(self.reference_frames, (ReferenceFrame, str)):
+                    raise TypeError(
+                        "reference_frames must be a list of ReferenceFrame "
+                        "objects, not a single object"
+                    )
+
+                # Materialise first: an iterator would be drained by the
+                # checks below and reach the exporter empty.
+                self.reference_frames = list(self.reference_frames)
+
+                seen_names = set()
+                for frame in self.reference_frames:
+                    if not isinstance(frame, ReferenceFrame):
+                        raise TypeError(
+                            f"reference_frames must contain ReferenceFrame "
+                            f"objects, got {type(frame).__name__}"
+                        )
+                    if frame.name in seen_names:
+                        raise ValueError(
+                            f"Duplicate reference frame name '{frame.name}'. "
+                            f"Each frame describes one level of the "
+                            f"'reference_frame' column and must have a "
+                            f"unique name."
+                        )
+                    seen_names.add(frame.name)
+
     # Add fields to the class
     for field_name, (field_type, field_def) in class_fields.items():
         MotionDataBase.__annotations__[field_name] = field_type

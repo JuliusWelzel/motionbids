@@ -4,7 +4,7 @@ Tests for the validation module.
 import pytest
 import warnings
 import numpy as np
-from motionbids import MotionData, Channel
+from motionbids import MotionData, Channel, ReferenceFrame
 from motionbids.validator import (
     validate_motion_data,
     validate_bids_compliance,
@@ -12,6 +12,7 @@ from motionbids.validator import (
     ValidationWarning,
     check_required_fields,
     check_recommended_fields,
+    check_reference_frames,
 )
 
 
@@ -302,3 +303,155 @@ def test_invalid_bids_labels(field, value):
     motion = _make_motion(**{field: value})
     with pytest.raises(ValidationError, match=field):
         validate_motion_data(motion)
+
+
+# --- reference frame description checks ---------------------------------------
+# The 'reference_frame' column of channels.tsv holds a label per channel;
+# channels.json describes what those labels mean. The two can drift apart.
+
+def _make_frame_motion(channel_labels, reference_frames=None):
+    """Build a MotionData with one channel per given reference_frame label."""
+    channels = [
+        Channel(channel_name=f"marker0_{axis}", channel_component=axis,
+                channel_type="POS", channel_tracked_point="marker0",
+                channel_units="mm", channel_reference_frame=label)
+        for axis, label in zip(["x", "y", "z"], channel_labels)
+    ]
+    return MotionData(
+        subject="01",
+        task_name="rest",
+        tracksys="optical",
+        sampling_frequency=100.0,
+        tracked_points_count=10,
+        manufacturer="Vicon",
+        data=np.random.randn(100, len(channels)) if channels else None,
+        channels=channels or None,
+        reference_frames=reference_frames,
+    )
+
+
+def test_check_reference_frames_agreeing():
+    """No message when every label used is described and vice versa."""
+    motion = _make_frame_motion(
+        ["global", "global", "global"],
+        [ReferenceFrame(name="global", spatial_axes="ALS")],
+    )
+
+    assert check_reference_frames(motion) == []
+
+
+def test_check_reference_frames_none_described():
+    """Channels use labels but no frame is described at all."""
+    motion = _make_frame_motion(["global", "global", "global"])
+
+    messages = check_reference_frames(motion)
+
+    assert len(messages) == 1
+    assert "no reference frame is described" in messages[0]
+    assert "'global'" in messages[0]
+
+
+def test_check_reference_frames_undescribed_label():
+    """A label used by a channel that no ReferenceFrame describes."""
+    motion = _make_frame_motion(
+        ["global", "local", "global"],
+        [ReferenceFrame(name="global", spatial_axes="ALS")],
+    )
+
+    messages = check_reference_frames(motion)
+
+    assert len(messages) == 1
+    assert "not described in MotionData.reference_frames" in messages[0]
+    assert "'local'" in messages[0]
+
+
+def test_check_reference_frames_unused_frame():
+    """A described frame that no channel points at."""
+    motion = _make_frame_motion(
+        ["global", "global", "global"],
+        [
+            ReferenceFrame(name="global", spatial_axes="ALS"),
+            ReferenceFrame(name="local", description="Sensor-fixed frame"),
+        ],
+    )
+
+    messages = check_reference_frames(motion)
+
+    assert len(messages) == 1
+    assert "described but not used by any channel" in messages[0]
+    assert "'local'" in messages[0]
+
+
+def test_check_reference_frames_undescribed_and_unused():
+    """Both sides can drift apart at the same time."""
+    motion = _make_frame_motion(
+        ["global", "global", "global"],
+        [ReferenceFrame(name="local", description="Sensor-fixed frame")],
+    )
+
+    messages = check_reference_frames(motion)
+
+    assert len(messages) == 2
+    assert "not described in MotionData.reference_frames" in messages[0]
+    assert "described but not used by any channel" in messages[1]
+
+
+def test_check_reference_frames_no_channels():
+    """A frame with no channel at all to use it is reported as unused."""
+    motion = _make_frame_motion(
+        [], [ReferenceFrame(name="global", spatial_axes="ALS")]
+    )
+
+    messages = check_reference_frames(motion)
+
+    assert len(messages) == 1
+    assert "described but not used by any channel" in messages[0]
+
+
+def test_check_reference_frames_ignores_na_labels():
+    """'n/a' means "no reference frame", not a level to describe."""
+    motion = _make_frame_motion(["n/a", "n/a", "n/a"])
+
+    assert check_reference_frames(motion) == []
+
+
+def test_check_reference_frames_nothing_to_check():
+    """Channels without a reference_frame label are not reported."""
+    motion = _make_frame_motion([None, None, None])
+
+    assert check_reference_frames(motion) == []
+
+
+def test_validate_motion_data_warns_on_undescribed_frame():
+    """validate_motion_data surfaces the check as a ValidationWarning."""
+    motion = _make_frame_motion(["global", "global", "global"])
+
+    with pytest.warns(ValidationWarning, match="no reference frame is described"):
+        validate_motion_data(motion)
+
+
+def test_motion_data_duplicate_reference_frame_names():
+    """Each frame describes one level, so names must be unique."""
+    with pytest.raises(ValueError, match="Duplicate reference frame name"):
+        _make_frame_motion(
+            ["global", "global", "global"],
+            [
+                ReferenceFrame(name="global", spatial_axes="ALS"),
+                ReferenceFrame(name="global", description="Another global frame"),
+            ],
+        )
+
+
+def test_motion_data_reference_frames_must_be_a_list():
+    """A single ReferenceFrame is not a list of frames."""
+    with pytest.raises(TypeError, match="not a single object"):
+        _make_frame_motion(
+            ["global", "global", "global"],
+            ReferenceFrame(name="global", spatial_axes="ALS"),
+        )
+
+
+def test_motion_data_reference_frames_wrong_element_type():
+    """Only ReferenceFrame objects can describe a level."""
+    with pytest.raises(TypeError, match="must contain ReferenceFrame"):
+        _make_frame_motion(["global", "global", "global"], ["global"])

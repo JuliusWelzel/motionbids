@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- Support for the BIDS "Reference frame description (`*_channels.json`)"
+  section of the motion specification.
+- `ReferenceFrame` dataclass describing one level of the `reference_frame`
+  column of `*_channels.tsv` (`SpatialAxes`, `RotationOrder`, `RotationRule`,
+  `Description`), with validation of the axis characters and rotation
+  conventions. Both the anterior/posterior/left/right/superior/inferior characters 
+  of the motion specification and the forward/backward/up/down characters of the BIDS 
+  schema object are accepted; the latter emit a `UserWarning`.
+- New `MotionData.reference_frames` field taking a list of `ReferenceFrame`
+  objects, checked for duplicate names at construction time.
+- `export_channels_json()` writing the reference frame description.
+  `export_bids_motion()` now writes `*_channels.json` whenever
+  `reference_frames` is set and a `*_channels.tsv` is written alongside it, and
+  returns it under the `channels_json` key.
+- `check_reference_frames()` reporting when channels and reference frame
+  descriptions do not line up (labels without a frame, frames without a
+  channel, or labels with no frames at all).
+- New example `examples/reference_frame_optical.py` describing the global frame
+  of an optical system (X to the back, Y to the left, Z up) and exporting it as
+  `channels.json`.
+
 ## [0.4.0] - 2026-06-22
 
 ### Changed

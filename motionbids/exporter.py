@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Optional, Union
 import warnings
 
 from .datautils import _is_pascal_case
+from .reference_frame import reference_frames_to_dict
 from .validator import validate_motion_data, ValidationWarning
 
 if TYPE_CHECKING:
@@ -32,21 +33,25 @@ def export_bids_motion(
     1. A JSON sidecar file with metadata
     2. A TSV file with motion time series data (if data is present)
     3. A channels.tsv file (if units are specified)
-    4. A scans.tsv file (if acq_time is provided)
-    
+    4. A channels.json file (if reference frames are described and a
+       channels.tsv is written, since it is that file's sidecar)
+    5. A scans.tsv file (if acq_time is provided)
+
     Args:
         data: MotionData instance to export
         out_dir: Output directory path
         validate: Whether to validate data before export (default: True)
         create_dirs: Whether to create output directory if it doesn't exist (default: True)
         overwrite: Whether to overwrite existing files (default: False)
-    
+
     Returns:
         Dictionary with paths to created files:
         {
             'json': Path to JSON metadata file,
             'tsv': Path to TSV data file (if data was present),
             'channels': Path to channels.tsv file (if applicable),
+            'channels_json': Path to channels.json file (if reference frames
+                             were described),
             'scans': Path to scans.tsv file (if acq_time was provided)
         }
     
@@ -78,18 +83,29 @@ def export_bids_motion(
     json_filename = data.get_bids_filename(suffix="motion", extension="json")
     tsv_filename = data.get_bids_filename(suffix="motion", extension="tsv")
     channels_filename = data.get_bids_filename(suffix="channels", extension="tsv")
-    
+    channels_json_filename = data.get_bids_filename(suffix="channels", extension="json")
+
     json_path = out_dir / json_filename
     tsv_path = out_dir / tsv_filename
     channels_path = out_dir / channels_filename
-    
+    channels_json_path = out_dir / channels_json_filename
+
+    reference_frames = getattr(data, 'reference_frames', None)
+
+    # channels.json is the sidecar of channels.tsv: it describes a column of
+    # that file, so it is only written when channels.tsv is written too.
+    writes_channels = data.data is not None and bool(data.channels)
+    writes_channels_json = bool(reference_frames) and writes_channels
+
     # Check for existing files
     if not overwrite:
         if json_path.exists():
             raise FileExistsError(f"File already exists: {json_path}")
         if data.data is not None and tsv_path.exists():
             raise FileExistsError(f"File already exists: {tsv_path}")
-    
+        if writes_channels_json and channels_json_path.exists():
+            raise FileExistsError(f"File already exists: {channels_json_path}")
+
     created_files = {}
     
     # Export JSON metadata
@@ -111,7 +127,28 @@ def export_bids_motion(
         if data.channels is not None and len(data.channels) > 0:
             channels_path = export_channels_tsv(data, channels_path)
             created_files['channels'] = channels_path
-    
+
+    # Export channels.json describing the reference frames, if any were given
+    if writes_channels_json:
+        channels_json_path = export_channels_json(data, channels_json_path)
+        created_files['channels_json'] = channels_json_path
+    elif reference_frames:
+        warnings.warn(
+            "reference_frames were given but no channels.tsv is written "
+            "(data and channels are required for that), so no channels.json "
+            "sidecar was created — it would describe a column of a file that "
+            "does not exist.",
+            ValidationWarning
+        )
+    elif channels_json_path.exists():
+        warnings.warn(
+            f"'{channels_json_path.name}' already exists but no "
+            f"reference_frames were given, so it was left untouched and may "
+            f"now describe a reference_frame column that the exported "
+            f"channels.tsv no longer has.",
+            ValidationWarning
+        )
+
     # Export scans.tsv if acq_time is provided
     if data.acq_time is not None:
         # scans.tsv goes in the subject (or session) directory, not motion subdirectory
@@ -270,6 +307,61 @@ def export_channels_tsv(data: MotionData, output_path: Union[str, Path]) -> Path
                 row_values.append(str(value) if value is not None else 'n/a')
             f.write('\t'.join(row_values) + '\n')
     
+    return output_path
+
+
+def export_channels_json(data: MotionData, output_path: Union[str, Path]) -> Path:
+    """
+    Export the reference frame description to a BIDS-compliant channels.json.
+
+    The ``reference_frame`` column of ``*_channels.tsv`` only holds a label
+    per channel (for example "global"). This sidecar describes what those
+    labels mean: the direction of the spatial axes, the rotation order and
+    rotation rule, and an optional free-form description.
+
+    The MotionData instance MUST have ``reference_frames`` set to a list of
+    :class:`~motionbids.reference_frame.ReferenceFrame` objects. Whether those
+    frames line up with the labels used by the channels is reported by
+    :func:`~motionbids.validator.validate_motion_data`.
+
+    Args:
+        data: MotionData instance with reference_frames defined
+        output_path: Path where the channels.json file will be written
+
+    Returns:
+        Path to the created channels.json file
+
+    Raises:
+        ValueError: If no reference frames are defined, or if two frames
+                    share the same name
+
+    Reference:
+        https://bids-specification.readthedocs.io/en/stable/modality-specific-files/motion.html#reference-frame-description-_channelsjson
+
+    Example:
+        >>> from motionbids import ReferenceFrame
+        >>> motion.reference_frames = [
+        ...     ReferenceFrame(name="global", spatial_axes="ALS",
+        ...                    rotation_order="ZXY", rotation_rule="right-hand")
+        ... ]
+        >>> export_channels_json(motion, "sub-01_task-walk_tracksys-optical_channels.json")
+    """
+    output_path = Path(output_path)
+
+    reference_frames = getattr(data, 'reference_frames', None)
+    if not reference_frames:
+        raise ValueError(
+            "reference_frames must be defined to export channels.json. "
+            "Provide a list of ReferenceFrame objects in "
+            "MotionData.reference_frames."
+        )
+
+    channels_json = reference_frames_to_dict(reference_frames)
+
+    with open(output_path, 'w', encoding='utf-8') as f:
+        json.dump(channels_json, f, indent=2, ensure_ascii=False)
+        f.write('\n')  # Add trailing newline (BIDS convention)
+
     return output_path
 
 

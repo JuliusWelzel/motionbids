@@ -87,6 +87,10 @@ def validate_motion_data(data: MotionData, strict: bool = False) -> bool:
     value_errors = validate_field_values(data)
     errors.extend(value_errors)
     
+    # Check that channels and reference frame descriptions line up
+    for message in check_reference_frames(data):
+        warnings.warn(message, ValidationWarning, stacklevel=2)
+
     # Check recommended fields
     missing_recommended = check_recommended_fields(data)
     if missing_recommended:
@@ -144,6 +148,69 @@ def check_recommended_fields(data: MotionData) -> Set[str]:
             missing.add(field_name)
     
     return missing
+
+
+def check_reference_frames(data: MotionData) -> List[str]:
+    """
+    Check that channels and reference frame descriptions agree.
+
+    The ``reference_frame`` column of ``*_channels.tsv`` holds a label per
+    channel; ``*_channels.json`` describes what those labels mean. This
+    reports the ways the two can drift apart:
+
+    - channels use a label that no ``ReferenceFrame`` describes
+    - a ``ReferenceFrame`` is described that no channel uses
+    - channels use labels but no ``ReferenceFrame`` is given at all, so no
+      ``*_channels.json`` will be written
+
+    Args:
+        data: MotionData instance to check
+
+    Returns:
+        List of warning messages (empty when the two sides agree)
+    """
+    messages: List[str] = []
+
+    reference_frames = list(getattr(data, 'reference_frames', None) or [])
+    channels = list(getattr(data, 'channels', None) or [])
+
+    # 'n/a' is how channels.tsv spells "no reference frame", so it is not a
+    # label that channels.json is expected to describe.
+    used = {
+        channel.channel_reference_frame
+        for channel in channels
+        if channel.channel_reference_frame not in (None, 'n/a')
+    }
+    described = {frame.name for frame in reference_frames}
+
+    # Labels can be any TSV value, so sort them as text to stay ordered even
+    # when a channel carries a non-string label.
+    if used and not described:
+        messages.append(
+            f"Channels use the reference frame label(s) {sorted(used, key=str)}, "
+            f"but no reference frame is described. Add ReferenceFrame objects "
+            f"to MotionData.reference_frames so the frames are exported as "
+            f"channels.json"
+        )
+        return messages
+
+    undescribed = sorted(used - described, key=str)
+    if undescribed:
+        messages.append(
+            f"Channels use the reference frame label(s) {undescribed}, which "
+            f"are not described in MotionData.reference_frames. Add a "
+            f"ReferenceFrame for each so channels.tsv and channels.json agree"
+        )
+
+    unused = sorted(described - used, key=str)
+    if unused:
+        messages.append(
+            f"Reference frame(s) {unused} are described but not used by any "
+            f"channel. Set Channel.channel_reference_frame to link channels "
+            f"to a frame"
+        )
+
+    return messages
 
 
 def _check_label(value: object, entity_name: str, errors: List[str]) -> None:

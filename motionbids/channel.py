@@ -32,7 +32,10 @@ class Channel:
     
     Recommended Fields:
         placement: Placement on body (e.g., "torso", "left arm")
-        reference_frame: Reference frame specification (links to channels.json)
+        reference_frame: Label of the reference frame this channel is expressed
+                         in (e.g., "global"). Describe the label itself with a
+                         ReferenceFrame in MotionData.reference_frames, which
+                         is exported as the channels.json sidecar.
         description: Brief description or other info
         sampling_frequency: Sampling rate in Hz (if different from main rate)
         status: Data quality - "good", "bad", or "n/a"

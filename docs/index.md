@@ -65,6 +65,7 @@ pip install -e ".[dev]"
 ✅ **Convenience validation** - Basic checks (use [official BIDS Validator](https://bids-standard.github.io/bids-validator/) for compliance)  
 ✅ **Simple API** - Create BIDS datasets with minimal code  
 ✅ **Complete export** - JSON metadata, TSV data, channels, scans files  
+✅ **Reference frames** - Describe axis directions and rotation conventions in `channels.json`  
 ✅ **Lightweight** - Minimal dependencies  
 
 ## Supported Systems
@@ -89,8 +90,16 @@ your-study/
         └── motion/
             ├── *_motion.json      # Metadata
             ├── *_motion.tsv       # Time series
-            └── *_channels.tsv     # Channel info
+            ├── *_channels.tsv     # Channel info
+            └── *_channels.json    # Reference frame description (optional)
 ```
+
+`*_channels.json` is written whenever `MotionData.reference_frames` is set and a
+`*_channels.tsv` is exported alongside it, since it is that file's sidecar. It
+explains what the labels in the `reference_frame` column of `*_channels.tsv`
+mean — where the X, Y, Z axes point (`SpatialAxes`, e.g. `"PLS"` for X to the
+back, Y to the left, Z up) and how rotations around them are applied. See the
+[reference frame example](examples/reference-frame.md).
 
 ## Documentation
 

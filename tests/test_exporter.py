@@ -7,12 +7,13 @@ import tempfile
 import shutil
 from pathlib import Path
 import numpy as np
-from motionbids import MotionData, Channel
+from motionbids import MotionData, Channel, ReferenceFrame, ValidationWarning
 from motionbids.exporter import (
     export_bids_motion,
     export_json_metadata,
     export_tsv_data,
     export_channels_tsv,
+    export_channels_json,
     create_bids_directory_structure,
     export_dataset_description,
     export_participants_tsv,
@@ -47,6 +48,34 @@ def sample_motion_data():
         recording_duration=100/120.0,  # Match data length
         data=data,
         channels=channels
+    )
+
+
+@pytest.fixture
+def sample_motion_data_with_frames():
+    """Create sample MotionData whose channels point at a reference frame."""
+    data = np.random.randn(100, 3)
+    channels = [
+        Channel(channel_name=axis, channel_component=axis, channel_type="POS",
+                channel_tracked_point="marker0", channel_units="mm",
+                channel_reference_frame="global")
+        for axis in ["x", "y", "z"]
+    ]
+    return MotionData(
+        subject="01",
+        task_name="walk",
+        sampling_frequency=120.0,
+        tracked_points_count=10,
+        tracksys="optical",
+        manufacturer="Vicon",
+        manufacturers_model_name="Vantage",
+        recording_duration=100/120.0,  # Match data length
+        data=data,
+        channels=channels,
+        reference_frames=[
+            ReferenceFrame(name="global", spatial_axes="ALS",
+                           rotation_order="ZXY", rotation_rule="right-hand")
+        ],
     )
 
 
@@ -296,6 +325,152 @@ def test_create_bids_directory_structure_with_session(temp_dir):
 
     assert motion_dir.exists()
     assert motion_dir == temp_dir / "sub-01" / "ses-01" / "motion"
+
+# ---- export_channels_json tests ----
+
+def test_export_channels_json(temp_dir, sample_motion_data_with_frames):
+    """Test exporting the reference frame description to channels.json."""
+    output_path = temp_dir / "test_channels.json"
+
+    result_path = export_channels_json(sample_motion_data_with_frames, output_path)
+
+    assert result_path.exists()
+
+    with open(result_path, 'r') as f:
+        content = json.load(f)
+
+    assert content == {
+        "reference_frame": {
+            "Levels": {
+                "global": {
+                    "SpatialAxes": "ALS",
+                    "RotationOrder": "ZXY",
+                    "RotationRule": "right-hand",
+                }
+            }
+        }
+    }
+
+
+def test_export_channels_json_multiple_frames(temp_dir, sample_motion_data_with_frames):
+    """Test that every described frame becomes a level in the sidecar."""
+    sample_motion_data_with_frames.reference_frames.append(
+        ReferenceFrame(name="local", description="Sensor-fixed frame")
+    )
+
+    result_path = export_channels_json(
+        sample_motion_data_with_frames, temp_dir / "test_channels.json"
+    )
+
+    with open(result_path, 'r') as f:
+        levels = json.load(f)["reference_frame"]["Levels"]
+
+    assert sorted(levels) == ["global", "local"]
+    assert levels["local"] == {"Description": "Sensor-fixed frame"}
+
+
+def test_export_channels_json_trailing_newline(temp_dir, sample_motion_data_with_frames):
+    """Test that the sidecar ends with a newline (BIDS convention)."""
+    result_path = export_channels_json(
+        sample_motion_data_with_frames, temp_dir / "test_channels.json"
+    )
+
+    with open(result_path, 'r') as f:
+        assert f.read().endswith('\n')
+
+
+def test_export_channels_json_without_reference_frames(temp_dir, sample_motion_data):
+    """Test that export fails when no reference frames are described."""
+    with pytest.raises(ValueError, match="reference_frames must be defined"):
+        export_channels_json(sample_motion_data, temp_dir / "test_channels.json")
+
+
+def test_export_bids_motion_writes_channels_json(temp_dir, sample_motion_data_with_frames):
+    """Test that a full export includes the channels.json sidecar."""
+    files = export_bids_motion(sample_motion_data_with_frames, temp_dir)
+
+    assert 'channels_json' in files
+    assert files['channels_json'].exists()
+
+    # Same entities as channels.tsv, only the extension differs
+    assert files['channels_json'].name == "sub-01_task-walk_tracksys-optical_channels.json"
+    assert files['channels'].name == "sub-01_task-walk_tracksys-optical_channels.tsv"
+
+    with open(files['channels_json'], 'r') as f:
+        content = json.load(f)
+
+    assert content["reference_frame"]["Levels"]["global"]["SpatialAxes"] == "ALS"
+
+
+def test_export_bids_motion_channels_json_without_data(temp_dir):
+    """Test that no orphan sidecar is written when there is no channels.tsv."""
+    motion = MotionData(
+        subject="02",
+        task_name="rest",
+        sampling_frequency=100.0,
+        tracked_points_count=5,
+        tracksys="optical",
+        manufacturer="OptiTrack",
+        reference_frames=[ReferenceFrame(name="global", spatial_axes="PLS")],
+    )
+
+    with pytest.warns(ValidationWarning, match="no channels.tsv is written"):
+        files = export_bids_motion(motion, temp_dir)
+
+    assert 'tsv' not in files
+    assert 'channels' not in files
+    assert 'channels_json' not in files
+    assert not (temp_dir / "sub-02_task-rest_tracksys-optical_channels.json").exists()
+
+
+def test_export_bids_motion_warns_about_stale_channels_json(temp_dir, sample_motion_data):
+    """Test that an existing sidecar is flagged when no frames are given."""
+    stale = temp_dir / sample_motion_data.get_bids_filename(
+        suffix="channels", extension="json"
+    )
+    stale.write_text('{"reference_frame": {"Levels": {"global": {}}}}\n')
+
+    with pytest.warns(ValidationWarning, match="left untouched"):
+        files = export_bids_motion(sample_motion_data, temp_dir, overwrite=True)
+
+    assert 'channels_json' not in files
+    assert stale.exists()
+
+
+def test_export_bids_motion_no_channels_json_without_frames(temp_dir, sample_motion_data):
+    """Test that no channels.json is written when no frames are described."""
+    files = export_bids_motion(sample_motion_data, temp_dir)
+
+    assert 'channels_json' not in files
+
+    channels_json = temp_dir / "sub-01_task-walk_tracksys-optical_channels.json"
+    assert not channels_json.exists()
+
+
+def test_export_bids_motion_channels_json_no_overwrite(temp_dir, sample_motion_data_with_frames):
+    """Test that an existing channels.json is not silently replaced."""
+    # Only the sidecar exists, so this is the check that must fire
+    channels_json = temp_dir / "sub-01_task-walk_tracksys-optical_channels.json"
+    channels_json.write_text("{}\n")
+
+    with pytest.raises(FileExistsError, match="channels.json"):
+        export_bids_motion(sample_motion_data_with_frames, temp_dir, overwrite=False)
+
+    # The existing file is left untouched
+    assert channels_json.read_text() == "{}\n"
+
+
+def test_export_bids_motion_channels_json_with_overwrite(temp_dir, sample_motion_data_with_frames):
+    """Test that an existing channels.json is replaced with overwrite=True."""
+    export_bids_motion(sample_motion_data_with_frames, temp_dir)
+
+    files = export_bids_motion(sample_motion_data_with_frames, temp_dir, overwrite=True)
+
+    with open(files['channels_json'], 'r') as f:
+        content = json.load(f)
+
+    assert "global" in content["reference_frame"]["Levels"]
+
 
 # ---- export_participants_tsv tests ----
 

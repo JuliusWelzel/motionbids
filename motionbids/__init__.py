@@ -36,6 +36,7 @@ __email__ = "julius.welzel@gmail.com"
 
 # Import main classes and functions
 from .channel import Channel
+from .reference_frame import ReferenceFrame, reference_frames_to_dict
 from .validator import (
     validate_motion_data,
     validate_bids_compliance,
@@ -43,12 +44,14 @@ from .validator import (
     ValidationWarning,
     check_required_fields,
     check_recommended_fields,
+    check_reference_frames,
 )
 from .exporter import (
     export_bids_motion,
     export_json_metadata,
     export_tsv_data,
     export_channels_tsv,
+    export_channels_json,
     export_scans_tsv,
     create_bids_directory_structure,
     export_dataset_description,
@@ -78,7 +81,9 @@ __all__ = [
     # Core data model
     "MotionData",
     "Channel",
-    
+    "ReferenceFrame",
+    "reference_frames_to_dict",
+
     # Validation
     "validate_motion_data",
     "validate_bids_compliance",
@@ -86,12 +91,14 @@ __all__ = [
     "ValidationWarning",
     "check_required_fields",
     "check_recommended_fields",
-    
+    "check_reference_frames",
+
     # Export functions
     "export_bids_motion",
     "export_json_metadata",
     "export_tsv_data",
     "export_channels_tsv",
+    "export_channels_json",
     "export_scans_tsv",
     "create_bids_directory_structure",
     "export_dataset_description",

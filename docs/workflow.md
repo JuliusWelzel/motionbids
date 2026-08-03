@@ -57,7 +57,68 @@ channels = [
 ]
 ```
 
-### Step 2: Create MotionData Object
+### Step 2: Describe the Reference Frame (Optional)
+
+Channels can state which coordinate system they are expressed in, through the
+`channel_reference_frame` field. That field only holds a *label* (e.g.
+`"global"`); what the label means is described by a `ReferenceFrame` and
+exported as the `*_channels.json` sidecar.
+
+```python
+from motionbids import ReferenceFrame
+
+# 1. Label the channels (add to the Channel definitions from Step 1)
+channels = [
+    Channel(
+        channel_name=f"marker{i}_{axis}",
+        channel_component=axis,
+        channel_type="POS",
+        channel_tracked_point=f"marker{i}",
+        channel_units="mm",
+        channel_reference_frame="global"  # links to the frame described below
+    )
+    for i in range(n_markers)
+    for axis in ['x', 'y', 'z']
+]
+
+# 2. Describe what the label means
+global_frame = ReferenceFrame(
+    name="global",              # matches channel_reference_frame
+    spatial_axes="PLS",         # X posterior, Y left, Z superior
+    rotation_order="ZXY",
+    rotation_rule="left-hand",
+    description="Laboratory frame of the optical system, origin at the "
+                "calibration L-frame corner."
+)
+```
+
+**Reading `spatial_axes`:** one character per axis, in the order X, Y, Z, naming
+the direction that axis points **to**:
+
+- `A` anterior (forward), `P` posterior (backward)
+- `L` left, `R` right
+- `S` superior (up), `I` inferior (down)
+- `_` axis not used (e.g. `"P_S"` for 2D data)
+
+An optical system whose X points to the back of the room, Y to the left and Z up
+is therefore `"PLS"`.
+
+!!! info "A/P/S or F/B/U?"
+    The reference frame section of the motion specification spells the
+    directions anatomically (`A`, `P`, `L`, `R`, `S`, `I`, `_`), while the
+    `SpatialAxes` object in the BIDS schema documents the equivalent egocentric
+    characters (`F`, `B`, `L`, `R`, `U`, `D`, `_` — forward, backward, left,
+    right, up, down). Both are accepted; `F`/`B`/`U`/`D` emit a `UserWarning`
+    suggesting the anatomical spelling (`"BLU"` → `"PLS"`).
+
+The handedness of the axis triad follows from the directions alone, so it is
+worth checking against the rotation rule you declared:
+
+```python
+global_frame.handedness  # 'left-hand' — back/left/up is left-handed
+```
+
+### Step 3: Create MotionData Object
 
 ```python
 motion = MotionData(
@@ -81,11 +142,14 @@ motion = MotionData(
     
     # Data and channels (REQUIRED)
     data=data,
-    channels=channels  # List of Channel objects
+    channels=channels,  # List of Channel objects
+
+    # Reference frames (optional, from Step 2)
+    reference_frames=[global_frame]
 )
 ```
 
-### Step 3: Validate and Export
+### Step 4: Validate and Export
 
 ```python
 # Validate BIDS compliance
@@ -101,8 +165,15 @@ files = export_bids_motion(
 )
 
 print(f"Created: {list(files.keys())}")
-# Output: ['json', 'tsv', 'channels', 'scans']
+# Output: ['json', 'tsv', 'channels', 'channels_json', 'scans']
 ```
+
+!!! note "`channels_json` only when frames are described"
+    The `*_channels.json` sidecar (key `'channels_json'`) is written only when
+    `reference_frames` is set and a `*_channels.tsv` is written alongside it —
+    it describes a column of that file. If channels use a `reference_frame`
+    label that no `ReferenceFrame` describes — or the other way around —
+    validation emits a `ValidationWarning`.
 
 ## Complete Dataset Example
 
@@ -177,7 +248,8 @@ my_motion_study/
 │   │   └── motion/
 │   │       ├── sub-01_ses-01_task-walk_tracksys-optical_motion.json
 │   │       ├── sub-01_ses-01_task-walk_tracksys-optical_motion.tsv
-│   │       └── sub-01_ses-01_task-walk_tracksys-optical_channels.tsv
+│   │       ├── sub-01_ses-01_task-walk_tracksys-optical_channels.tsv
+│   │       └── sub-01_ses-01_task-walk_tracksys-optical_channels.json
 │   └── ses-02/
 │       └── motion/
 │           └── ...
@@ -220,14 +292,35 @@ marker0_z        z          POS   marker0        mm
 pelvis_quat_w    quat_w     ORNT  pelvis         n/a
 ```
 
-### 4. Scans File (`*_scans.tsv`)
+An optional `reference_frame` column names the coordinate system each channel is
+expressed in; the frames themselves are described in `*_channels.json`.
+
+### 4. Channels Sidecar (`*_channels.json`)
+Reference frame descriptions (when `reference_frames` is provided). Each entry
+under `Levels` describes one label of the `reference_frame` column:
+```json
+{
+  "reference_frame": {
+    "Levels": {
+      "global": {
+        "SpatialAxes": "PLS",
+        "RotationOrder": "ZXY",
+        "RotationRule": "left-hand",
+        "Description": "Laboratory frame: X to the back, Y to the left, Z up."
+      }
+    }
+  }
+}
+```
+
+### 5. Scans File (`*_scans.tsv`)
 Acquisition timestamps (when `acq_time` provided):
 ```
 filename                                                  acq_time
 motion/sub-01_ses-01_task-walk_tracksys-optical_motion.json  2025-11-05T14:30:00
 ```
 
-### 5. Dataset Description (`dataset_description.json`)
+### 6. Dataset Description (`dataset_description.json`)
 Create a dataset description with additional fields:
 ```python
 from motionbids import export_dataset_description
@@ -242,7 +335,7 @@ export_dataset_description(
 )
 ```
 
-### 6. Participants File (`participants.tsv`)
+### 7. Participants File (`participants.tsv`)
 Store participant information. The file is created or updated automatically —
 existing entries for other participants are preserved:
 ```python
@@ -470,6 +563,11 @@ except ValidationError as e:
 - ✅ Type values validated (uppercase): `POS`, `ORNT`, `VEL`, `ACCEL`, `GYRO`, `ANGACCEL`, `MAGN`, `JNTANG`, `LATENCY`, `MISC`
 - ✅ Component-type compatibility checked (e.g., quaternion components only allowed with `ORNT` type)
 
+#### Reference Frames
+- ✅ `spatial_axes`, `rotation_order` and `rotation_rule` validated during `ReferenceFrame` construction
+- ✅ Frame names are unique across `MotionData.reference_frames`
+- ⚠️ `check_reference_frames` warns when channel labels and described frames do not line up (label without a frame, frame without a channel, or labels but no frames at all)
+
 #### Channel Export Validation
 - ✅ **Required fields check**: On export, channels are validated to have all required BIDS fields (`name`, `component`, `type`, `tracked_point`, `units`). Export will fail with a `ValueError` if any required field is missing.
 - ⚠️ **Unknown fields warning**: If a channel contains fields not in the required or optional BIDS specification, a `ValidationWarning` is raised.
@@ -516,3 +614,4 @@ columns = [f"ch{i}" for i in range(30)]  # 30 names for 30 columns
 
 - [MotionData Class Reference](class-reference.md) - Detailed class documentation
 - [Schema Fields](schema-fields.md) - All available BIDS fields
+- [Reference Frame Example](examples/reference-frame.md) - Runnable script for the `*_channels.json` sidecar
