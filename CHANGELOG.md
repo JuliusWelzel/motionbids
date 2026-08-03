@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.5.0] - 2026-08-03
 
 ### Added
 - Support for the BIDS "Reference frame description (`*_channels.json`)"
