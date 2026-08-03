@@ -78,10 +78,6 @@ global_frame = ReferenceFrame(
     ),
 )
 
-# Handedness follows from the axis directions alone, so it is worth checking
-# against the rotation rule you declared.
-print(f"'{global_frame.spatial_axes}' is a {global_frame.handedness} axis triad")
-
 motion = MotionData(
     subject=subject,
     task_name=task_name,
