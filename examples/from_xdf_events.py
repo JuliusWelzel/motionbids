@@ -25,6 +25,7 @@ Data:
 """
 
 import re
+import urllib.request
 import numpy as np
 import pyxdf
 from pathlib import Path
@@ -37,13 +38,16 @@ from motionbids import (
     export_dataset_description,
 )
 
-XDF_PATH = Path(
-    "/Users/juliuswelzel/Desktop/oldenburg/lsl_qtm_uol/data/"
-    "sub-P001_ses-S001_task-Default_run-001_eeg_old1.xdf"
+EXAMPLE_DATA_URL = (
+    "https://raw.githubusercontent.com/JuliusWelzel/motionbids/main/"
+    "examples/data/example_imu_events.xdf"
 )
-base_dir = Path(__file__).parent / "bids_dataset_qtm_uol"
-TASK_NAME = "handValidation"
 
+# Configuration
+bids_root = Path(__file__).parent / "bids_dataset"
+data_folder = Path(__file__).parent / "data"
+SUBJECT_ID = "01"
+TASK_NAME = "freeHandMovement"
 # Channel label -> (BIDS channel_type, units)
 CHANNEL_KIND = {
     "Accel": ("ACCEL", "m/s^2"),
@@ -51,23 +55,24 @@ CHANNEL_KIND = {
 }
 
 
-def entities_from_filename(stem: str) -> dict:
-    """Pull sub/ses entities out of an already BIDS-like filename."""
-    pattern = r"sub-(?P<subject>\w+?)_ses-(?P<session>\w+?)_"
-    match = re.search(pattern, stem)
-    if not match:
-        raise ValueError(f"Could not parse BIDS entities from filename: {stem}")
-    return {
-        "subject": match["subject"],
-        "session": match["session"],
-    }
+# Ensure the example recording is available locally
+data_folder.mkdir(exist_ok=True)
+example_file = data_folder / "example_imu_events.xdf"
+if example_file.exists():
+    print(f"Example data already present: {example_file}")
+else:
+    print(f"Downloading example data from {EXAMPLE_DATA_URL}")
+    urllib.request.urlretrieve(EXAMPLE_DATA_URL, example_file)
+    print(f"Saved to {example_file}")
 
+# Get all XDF files
+xdf_files = sorted(data_folder.glob("*events.xdf"))
 
-entities = entities_from_filename(XDF_PATH.stem)
-print(f"Parsed entities from filename: {entities}")
+# Create base directory and dataset description once
+bids_root.mkdir(exist_ok=True)
 
-print(f"\nLoading {XDF_PATH.name}")
-streams, header = pyxdf.load_xdf(str(XDF_PATH))
+print("✓ Dataset description created")
+streams, header = pyxdf.load_xdf(str(xdf_files[0]), synchronize_clocks=True)
 
 motion_streams = [s for s in streams if s["info"]["type"][0] == "Motion"]
 marker_streams = [s for s in streams if s["info"]["type"][0] == "Markers"]
@@ -76,15 +81,6 @@ print(f"Found {len(motion_streams)} IMU stream(s): "
 print(f"Found {len(marker_streams)} marker stream(s): "
       f"{[s['info']['name'][0] for s in marker_streams]}")
 
-motion_dir = create_bids_directory_structure(
-    base_dir=base_dir, subject=entities["subject"], session=entities["session"]
-)
-export_dataset_description(
-    bids_root=base_dir,
-    name="QTM/LSL IMU recording with task markers",
-    authors=["Your Name"],
-    dataset_type="raw",
-)
 
 for imu_stream in motion_streams:
     sensor_name = imu_stream["info"]["name"][0]
@@ -136,8 +132,8 @@ for imu_stream in motion_streams:
     print(f"   {len(events)} events merged from {len(marker_streams)} marker stream(s)")
 
     motion = MotionData(
-        subject=entities["subject"],
-        session=entities["session"],
+        subject=SUBJECT_ID,
+        session=None,
         task_name=TASK_NAME,
         tracksys=tracksys,
         sampling_frequency=sampling_rate,
@@ -151,7 +147,7 @@ for imu_stream in motion_streams:
         events=events,
     )
 
-    files = export_bids_motion(motion, out_dir=motion_dir)
+    files = export_bids_motion(motion, out_dir=bids_root, overwrite=True)
     print(f"   Exported: {sorted(p.name for p in files.values())}")
 
-print(f"\nBIDS dataset: {base_dir.absolute()}/")
+print(f"\nBIDS dataset: {bids_root.absolute()}/")

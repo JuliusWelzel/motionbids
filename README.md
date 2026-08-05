@@ -275,6 +275,9 @@ motion.events = events_from_xdf_markers(
 )
 ```
 
+See [`examples/from_xdf_events.py`](examples/from_xdf_events.py) for a runnable version converting
+a real multi-IMU, multi-marker-stream XDF recording.
+
 ## Validation
 
 **Important**: Package validation is for convenience only and is **not officially supported by BIDS**. Always use the official [BIDS Validator](https://bids-standard.github.io/bids-validator/) before sharing your dataset.

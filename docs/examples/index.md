@@ -1,10 +1,10 @@
 # Examples
 
-Two complete, runnable scripts take real recordings from common motion-capture
+Complete, runnable scripts take real recordings from common motion-capture
 systems all the way to a valid BIDS dataset. Each script is **self-contained**:
 on first run it downloads a small sample recording into a `data/` folder next to
 the script, builds the channel metadata, validates, and exports the BIDS files.
-A third, shorter script focuses on a single piece of metadata: describing the
+A final, shorter script focuses on a single piece of metadata: describing the
 reference frame the data are expressed in.
 
 <div class="grid cards" markdown>
@@ -25,6 +25,14 @@ reference frame the data are expressed in.
 
     [:octicons-arrow-right-24: Movella DOT (XDF)](movella-xdf.md)
 
+-   :material-map-marker-multiple:{ .lg .middle } **Multi-IMU with task markers**
+
+    ---
+
+    Convert multiple unsynchronized IMU streams and merge task markers into `*_events.tsv`.
+
+    [:octicons-arrow-right-24: Multi-IMU with events (XDF)](xdf-events.md)
+
 -   :material-axis-arrow:{ .lg .middle } **Reference frame description**
 
     ---
@@ -42,5 +50,6 @@ reference frame the data are expressed in.
     ```bash
     python examples/from_c3d_vicon.py          # optical mocap (Vicon, .c3d)
     python examples/from_xdf_movella.py        # IMU sensors (Movella DOT, .xdf)
+    python examples/from_xdf_events.py         # multi-IMU + task markers (.xdf)
     python examples/reference_frame_optical.py # reference frame in channels.json
     ```

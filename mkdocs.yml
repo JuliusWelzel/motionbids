@@ -68,6 +68,7 @@ nav:
     - Overview: examples/index.md
     - Vicon (C3D): examples/vicon-c3d.md
     - Movella DOT (XDF): examples/movella-xdf.md
+    - Multi-IMU with Events (XDF): examples/xdf-events.md
     - Reference Frame: examples/reference-frame.md
   - Class Reference: class-reference.md
   - Schema Fields: schema-fields.md

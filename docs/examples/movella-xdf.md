@@ -21,6 +21,7 @@ Batch-converts Movella DOT IMU streams stored in XDF (LabStreamingLayer) files.
 
 ## Next Steps
 
+- [Multi-IMU with events example](xdf-events.md) — multiple IMU streams plus task markers
 - [Vicon example](vicon-c3d.md) — optical marker conversion from C3D
 - [Workflow Guide](../workflow.md) — step-by-step explanation of each stage
 - [Class Reference](../class-reference.md) — `MotionData` and `Channel` API

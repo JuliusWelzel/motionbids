@@ -41,7 +41,7 @@ EXAMPLE_DATA_URL = (
 )
 
 # Configuration
-base_dir = Path(__file__).parent / "bids_dataset"
+bids_root = Path(__file__).parent / "bids_dataset"
 data_folder = Path(__file__).parent / "data"
 session = "01"  # Optional: set to None if no sessions
 
@@ -56,13 +56,13 @@ else:
     print(f"Saved to {example_file}")
 
 # Get all XDF files
-xdf_files = sorted(data_folder.glob("*.xdf"))
+xdf_files = sorted(data_folder.glob("*movella.xdf"))
 
 # Create base directory and dataset description once
-base_dir.mkdir(exist_ok=True)
+bids_root.mkdir(exist_ok=True)
 print(f"\nCreating dataset_description.json")
 export_dataset_description(
-    bids_root=base_dir,
+    bids_root=bids_root,
     name="Gait Study - Movella DOT Sensors",
     authors=["Your Name"],
     dataset_type="raw"
@@ -85,7 +85,7 @@ for i, xdf_file in enumerate(xdf_files, 1):
         # filenames generated below.
         print(f"\n1. Creating BIDS directory structure for sub-{subject}")
         motion_dir = create_bids_directory_structure(
-            base_dir=base_dir,
+            base_dir=bids_root,
             subject=subject,
             session=session
         )
@@ -204,4 +204,4 @@ for i, xdf_file in enumerate(xdf_files, 1):
 print("CONVERSION COMPLETE")
 print(f"\nSuccessful: {successful} files")
 print(f"Failed: {failed} files")
-print(f"\nBIDS dataset: {base_dir.absolute()}/")
+print(f"\nBIDS dataset: {bids_root.absolute()}/")
