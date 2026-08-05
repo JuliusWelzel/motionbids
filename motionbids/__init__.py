@@ -52,11 +52,13 @@ from .exporter import (
     export_tsv_data,
     export_channels_tsv,
     export_channels_json,
+    export_events_tsv,
     export_scans_tsv,
     create_bids_directory_structure,
     export_dataset_description,
     export_participants_tsv,
 )
+from .xdf_utils import events_from_xdf_markers
 
 # Optional: Schema utilities (users typically won't need these directly)
 from . import schema_utils
@@ -99,11 +101,13 @@ __all__ = [
     "export_tsv_data",
     "export_channels_tsv",
     "export_channels_json",
+    "export_events_tsv",
     "export_scans_tsv",
     "create_bids_directory_structure",
     "export_dataset_description",
     "export_participants_tsv",
-    
+    "events_from_xdf_markers",
+
     # Schema utilities module (advanced usage)
     "schema_utils",
 ]

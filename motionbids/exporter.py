@@ -35,7 +35,8 @@ def export_bids_motion(
     3. A channels.tsv file (if units are specified)
     4. A channels.json file (if reference frames are described and a
        channels.tsv is written, since it is that file's sidecar)
-    5. A scans.tsv file (if acq_time is provided)
+    5. An events.tsv file (if events are provided)
+    6. A scans.tsv file (if acq_time is provided)
 
     Args:
         data: MotionData instance to export
@@ -52,6 +53,7 @@ def export_bids_motion(
             'channels': Path to channels.tsv file (if applicable),
             'channels_json': Path to channels.json file (if reference frames
                              were described),
+            'events': Path to events.tsv file (if events were provided),
             'scans': Path to scans.tsv file (if acq_time was provided)
         }
     
@@ -97,6 +99,15 @@ def export_bids_motion(
     writes_channels = data.data is not None and bool(data.channels)
     writes_channels_json = bool(reference_frames) and writes_channels
 
+    # events.tsv lives alongside motion.tsv (unlike scans.tsv, which sits one
+    # level up in the subject/session directory) and is only written when
+    # events were actually provided.
+    writes_events = bool(getattr(data, 'events', None))
+    events_path = (
+        out_dir / data.get_bids_filename(suffix="events", extension="tsv")
+        if writes_events else None
+    )
+
     # Check for existing files
     if not overwrite:
         if json_path.exists():
@@ -105,6 +116,8 @@ def export_bids_motion(
             raise FileExistsError(f"File already exists: {tsv_path}")
         if writes_channels_json and channels_json_path.exists():
             raise FileExistsError(f"File already exists: {channels_json_path}")
+        if writes_events and events_path.exists():
+            raise FileExistsError(f"File already exists: {events_path}")
 
     created_files = {}
     
@@ -148,6 +161,11 @@ def export_bids_motion(
             f"channels.tsv no longer has.",
             ValidationWarning
         )
+
+    # Export events.tsv if events are provided
+    if writes_events:
+        events_path = export_events_tsv(data, events_path)
+        created_files['events'] = events_path
 
     # Export scans.tsv if acq_time is provided
     if data.acq_time is not None:
@@ -307,6 +325,82 @@ def export_channels_tsv(data: MotionData, output_path: Union[str, Path]) -> Path
                 row_values.append(str(value) if value is not None else 'n/a')
             f.write('\t'.join(row_values) + '\n')
     
+    return output_path
+
+
+def export_events_tsv(data: MotionData, output_path: Union[str, Path]) -> Path:
+    """
+    Export event markers to a BIDS-compliant events.tsv file.
+
+    Each entry in ``data.events`` is a dict with the required ``onset`` and
+    ``duration`` (both in seconds, relative to the first sample of the
+    accompanying ``*_motion.tsv``), plus any optional BIDS columns such as
+    ``trial_type``, ``value``, or ``sample``. Rows are written sorted by
+    onset. Unlike scans.tsv, this file is written fresh each call (no
+    existing-row merge) — it describes a single recording, not an
+    accumulating log.
+
+    Args:
+        data: MotionData instance with events defined
+        output_path: Path where events.tsv will be written
+
+    Returns:
+        Path to the created events.tsv file
+
+    Raises:
+        ValueError: If events is empty, or an event is missing a required field
+
+    Reference:
+        https://bids-specification.readthedocs.io/en/stable/modality-specific-files/motion.html
+    """
+    output_path = Path(output_path)
+
+    events = data.events
+    if not events:
+        raise ValueError("MotionData.events must be defined to export events.tsv")
+
+    required_fields = ['onset', 'duration']
+    optional_fields = ['trial_type', 'value', 'sample']
+    all_known_fields = set(required_fields + optional_fields)
+
+    for i, event in enumerate(events):
+        missing_required = [f for f in required_fields if event.get(f) is None]
+        if missing_required:
+            raise ValueError(
+                f"Event {i} is missing required fields: {missing_required}. "
+                f"All events.tsv rows MUST have: {required_fields}"
+            )
+
+        unknown_fields = [f for f in event.keys() if f not in all_known_fields]
+        if unknown_fields:
+            warnings.warn(
+                f"Event {i} contains fields not in the common BIDS set: "
+                f"{unknown_fields}. These will be written as extra columns.",
+                ValidationWarning
+            )
+
+    # Start with required fields, then any optional/custom fields actually
+    # used by at least one event, in first-seen order.
+    fields = required_fields.copy()
+    for event in events:
+        for key in event.keys():
+            if key not in fields:
+                fields.append(key)
+
+    with open(output_path, 'w', encoding='utf-8') as f:
+        f.write('\t'.join(fields) + '\n')
+        for event in sorted(events, key=lambda e: e['onset']):
+            row_values = []
+            for field_name in fields:
+                value = event.get(field_name)
+                if value is None:
+                    row_values.append('n/a')
+                elif isinstance(value, float):
+                    row_values.append(f'{value:.6f}')
+                else:
+                    row_values.append(str(value))
+            f.write('\t'.join(row_values) + '\n')
+
     return output_path
 
 

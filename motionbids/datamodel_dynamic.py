@@ -194,6 +194,16 @@ def _create_motion_data_class():
         "'reference_frame' channel column. Exported as *_channels.json."
     )
 
+    class_fields['events'] = (
+        Optional[List[Dict[str, Any]]],
+        field(default=None, metadata={'motion_data': True, 'optional': True})
+    )
+    field_docs['events'] = (
+        "List of event dicts, each with at least 'onset' and 'duration' "
+        "in seconds (plus optional BIDS columns like 'trial_type', "
+        "'value', 'sample'). Exported as *_events.tsv alongside the "
+        "motion recording."
+    )
 
     class_fields['additional_metadata'] = (
         Optional[Dict[str, Any]],
@@ -335,6 +345,28 @@ def _create_motion_data_class():
                             f"unique name."
                         )
                     seen_names.add(frame.name)
+
+            # Validate events, if any were given. Field-level checks (e.g.
+            # every event having 'onset'/'duration') happen at export time
+            # in export_events_tsv, same as channels.tsv's required fields
+            # are checked in export_channels_tsv rather than here.
+            if self.events is not None:
+                if isinstance(self.events, dict):
+                    raise TypeError(
+                        "events must be a list of event dicts, not a "
+                        "single dict"
+                    )
+
+                # Materialise first: an iterator would be drained by the
+                # check below and reach the exporter empty.
+                self.events = list(self.events)
+
+                for event in self.events:
+                    if not isinstance(event, dict):
+                        raise TypeError(
+                            f"events must contain dicts, got "
+                            f"{type(event).__name__}"
+                        )
 
     # Add fields to the class
     for field_name, (field_type, field_def) in class_fields.items():

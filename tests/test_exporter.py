@@ -14,6 +14,7 @@ from motionbids.exporter import (
     export_tsv_data,
     export_channels_tsv,
     export_channels_json,
+    export_events_tsv,
     create_bids_directory_structure,
     export_dataset_description,
     export_participants_tsv,
@@ -470,6 +471,126 @@ def test_export_bids_motion_channels_json_with_overwrite(temp_dir, sample_motion
         content = json.load(f)
 
     assert "global" in content["reference_frame"]["Levels"]
+
+
+# ---- export_events_tsv tests ----
+
+def test_export_events_tsv(temp_dir, sample_motion_data):
+    """Test exporting events to a BIDS-compliant events.tsv file."""
+    sample_motion_data.events = [
+        {"onset": 1.5, "duration": 0.0, "trial_type": "gait_start"},
+        {"onset": 0.25, "duration": 0.0, "trial_type": "beep"},
+    ]
+    output_path = temp_dir / "test_events.tsv"
+
+    result_path = export_events_tsv(sample_motion_data, output_path)
+
+    assert result_path.exists()
+    with open(result_path, "r") as f:
+        lines = f.readlines()
+
+    assert lines[0].strip() == "onset\tduration\ttrial_type"
+    # Rows are sorted by onset regardless of input order
+    assert lines[1].strip() == "0.250000\t0.000000\tbeep"
+    assert lines[2].strip() == "1.500000\t0.000000\tgait_start"
+
+
+def test_export_events_tsv_missing_column_becomes_na(temp_dir, sample_motion_data):
+    """Test that a field missing from some events is written as 'n/a'."""
+    sample_motion_data.events = [
+        {"onset": 0.0, "duration": 0.0, "trial_type": "beep"},
+        {"onset": 1.0, "duration": 0.0},
+    ]
+    output_path = temp_dir / "test_events.tsv"
+
+    export_events_tsv(sample_motion_data, output_path)
+
+    with open(output_path, "r") as f:
+        lines = f.readlines()
+
+    assert lines[2].strip() == "1.000000\t0.000000\tn/a"
+
+
+def test_export_events_tsv_missing_required_field(temp_dir, sample_motion_data):
+    """Test that a missing required field (onset/duration) raises ValueError."""
+    sample_motion_data.events = [{"onset": 0.0, "trial_type": "beep"}]
+    output_path = temp_dir / "test_events.tsv"
+
+    with pytest.raises(ValueError, match="duration"):
+        export_events_tsv(sample_motion_data, output_path)
+
+
+def test_export_events_tsv_no_events(temp_dir, sample_motion_data):
+    """Test that exporting with no events defined raises ValueError."""
+    output_path = temp_dir / "test_events.tsv"
+
+    with pytest.raises(ValueError, match="events"):
+        export_events_tsv(sample_motion_data, output_path)
+
+
+def test_export_events_tsv_unknown_field_warns(temp_dir, sample_motion_data):
+    """Test that a non-standard column warns but is still written."""
+    sample_motion_data.events = [
+        {"onset": 0.0, "duration": 0.0, "trial_type": "beep", "custom_col": "foo"}
+    ]
+    output_path = temp_dir / "test_events.tsv"
+
+    with pytest.warns(ValidationWarning, match="custom_col"):
+        export_events_tsv(sample_motion_data, output_path)
+
+    with open(output_path, "r") as f:
+        lines = f.readlines()
+
+    assert lines[0].strip() == "onset\tduration\ttrial_type\tcustom_col"
+    assert lines[1].strip() == "0.000000\t0.000000\tbeep\tfoo"
+
+
+def test_export_bids_motion_writes_events(temp_dir, sample_motion_data):
+    """Test that export_bids_motion writes events.tsv alongside motion.tsv."""
+    sample_motion_data.events = [{"onset": 0.5, "duration": 0.0, "trial_type": "beep"}]
+
+    files = export_bids_motion(sample_motion_data, temp_dir)
+
+    assert "events" in files
+    events_path = temp_dir / "sub-01_task-walk_tracksys-optical_events.tsv"
+    assert files["events"] == events_path
+    assert events_path.exists()
+
+
+def test_export_bids_motion_no_events_without_data(temp_dir, sample_motion_data):
+    """Test that no events.tsv is written when no events are provided."""
+    files = export_bids_motion(sample_motion_data, temp_dir)
+
+    assert "events" not in files
+    events_path = temp_dir / "sub-01_task-walk_tracksys-optical_events.tsv"
+    assert not events_path.exists()
+
+
+def test_export_bids_motion_events_no_overwrite(temp_dir, sample_motion_data):
+    """Test that an existing events.tsv is not silently replaced."""
+    events_path = temp_dir / "sub-01_task-walk_tracksys-optical_events.tsv"
+    events_path.write_text("onset\tduration\n")
+
+    sample_motion_data.events = [{"onset": 0.0, "duration": 0.0}]
+
+    with pytest.raises(FileExistsError, match="events.tsv"):
+        export_bids_motion(sample_motion_data, temp_dir, overwrite=False)
+
+    assert events_path.read_text() == "onset\tduration\n"
+
+
+def test_export_bids_motion_events_with_overwrite(temp_dir, sample_motion_data):
+    """Test that an existing events.tsv is replaced with overwrite=True."""
+    sample_motion_data.events = [{"onset": 0.0, "duration": 0.0, "trial_type": "beep"}]
+    export_bids_motion(sample_motion_data, temp_dir)
+
+    sample_motion_data.events = [{"onset": 0.0, "duration": 0.0, "trial_type": "updated"}]
+    files = export_bids_motion(sample_motion_data, temp_dir, overwrite=True)
+
+    with open(files["events"], "r") as f:
+        content = f.read()
+
+    assert "updated" in content
 
 
 # ---- export_participants_tsv tests ----

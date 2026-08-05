@@ -45,6 +45,7 @@ flowchart LR
     TSV["*_motion.tsv (time series)"]
     CHT["*_channels.tsv (descriptions)"]
     CHJ["*_channels.json (reference frames)"]
+    EVT["*_events.tsv (task markers)"]
     SCN["*_scans.tsv (synchronization)"]
     TREE["sub-&lt;id&gt;/[ses-&lt;id&gt;/]motion/<br/>dataset_description.json, participants.tsv"]
   end
@@ -55,6 +56,7 @@ flowchart LR
   EXP --> TSV
   EXP --> CHT
   EXP --> CHJ
+  EXP --> EVT
   EXP --> SCN
   EXP --> TREE
 
@@ -65,7 +67,7 @@ flowchart LR
   class RAW,ARR,CHDEF inp
   class CH,MD,VAL,EXP core
   class SCHEMA eng
-  class JSON,TSV,CHT,CHJ,SCN,TREE outp
+  class JSON,TSV,CHT,CHJ,EVT,SCN,TREE outp
 ```
 
 > **Import is your job, export is ours.** `motionbids` deliberately leaves reading vendor formats
@@ -241,6 +243,37 @@ left-handed), which is worth checking against the `rotation_rule` you declared.
 `validate_motion_data()` warns when channels use a label that no frame describes, or vice versa.
 See [`examples/reference_frame_optical.py`](examples/reference_frame_optical.py) for a runnable
 version.
+
+### Events
+
+Set `MotionData.events` to a list of dicts (each needs at least `onset` and `duration`, in seconds
+relative to the first sample of the recording; `trial_type`, `value`, `sample` are optional) and
+`export_bids_motion()` writes a `*_events.tsv` next to `*_motion.tsv`
+([BIDS spec](https://bids-specification.readthedocs.io/en/stable/modality-specific-files/motion.html)):
+
+```python
+motion = MotionData(
+    ...,
+    events=[
+        {"onset": 0.5, "duration": 0.0, "trial_type": "gait_start"},
+        {"onset": 12.3, "duration": 0.0, "trial_type": "gait_stop"},
+    ],
+)
+```
+
+If your markers come from an XDF marker stream (e.g. loaded with `pyxdf`), convert them with
+`events_from_xdf_markers()` instead of building the dicts by hand — it aligns each marker's LSL
+timestamp to the motion recording's first sample and rounds it to a sample index:
+
+```python
+from motionbids import events_from_xdf_markers
+
+motion.events = events_from_xdf_markers(
+    marker_stream,                                    # a pyxdf 'Markers' stream
+    motion_first_timestamp=motion_stream['time_stamps'][0],
+    sampling_frequency=motion.sampling_frequency,
+)
+```
 
 ## Validation
 
