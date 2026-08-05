@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.0] - 2026-08-05
+
+### Added
+- `MotionData.events` field for task markers: a list of dicts, each needing
+  at least `onset` and `duration` in seconds (plus optional `trial_type`,
+  `value`, `sample`), validated at construction time.
+- `export_events_tsv()` writing a BIDS-compliant `*_events.tsv`.
+  `export_bids_motion()` now writes it whenever `events` is set and returns
+  it under the `events` key.
+- `events_from_xdf_markers()` converting a pyxdf `'Markers'` stream into
+  events rows, aligning each marker's LSL timestamp to a motion recording's
+  first sample and adding a `sample` column when a sampling frequency is
+  given.
+- New example `examples/from_xdf_qtm_uol.py` converting a multi-IMU,
+  multi-marker-stream XDF recording to BIDS: two unsynchronized IMU sensors
+  as separate recordings, with their marker streams merged into one
+  `*_events.tsv` each.
+- README "Events" section documenting `MotionData.events` and
+  `events_from_xdf_markers()`.
+
+### Fixed
+- Removed a stray debug `print()` from `examples/reference_frame_optical.py`.
+
 ## [0.5.0] - 2026-08-03
 
 ### Added
